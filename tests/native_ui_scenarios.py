@@ -200,7 +200,22 @@ def test_native_full_cycle_and_minimum_window(
     session = timer.get_active_session()
     assert session is not None
     assert app._timer_view.name_entry.cget("state") == "disabled"
+    app.compact_button.invoke()
+    compact = app._compact
+    assert compact is not None
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        _flush_tk_events(app)
+        if compact.winfo_viewable() and app.state() == "withdrawn":
+            break
+        time.sleep(0.01)
+    assert compact.winfo_viewable()
+    assert app.state() == "withdrawn"
     step(app, source, 2)
+    assert compact.clock.cget("text") == "00:00:02"
+    compact.expand.invoke()
+    app.update()
+    assert app.winfo_viewable()
     app.show_view("history")
     app.update_idletasks()
     assert_visible(app, app._history_view.period_label)
