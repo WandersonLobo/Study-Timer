@@ -87,11 +87,6 @@ class Application(ctk.CTk):
             button.pack(padx=16, pady=8)
             theme.keyboard_button(button)
             self._nav_buttons[name] = button
-        self.compact_button = ctk.CTkButton(
-            sidebar, text="Modo compacto", command=self.open_compact, state="disabled"
-        )
-        self.compact_button.pack(padx=16, pady=8)
-        theme.keyboard_button(self.compact_button)
         self.theme_menu = ctk.CTkOptionMenu(
             sidebar,
             values=["Claro", "Escuro"],
@@ -117,6 +112,7 @@ class Application(ctk.CTk):
             self.on_finish,
             self.on_create_type,
             self.on_manage_types,
+            self.open_compact,
         )
         self._reload_types()
         self._history_view = HistoryView(
@@ -430,7 +426,9 @@ class Application(ctk.CTk):
         self._render()
 
     def _render(self) -> None:
-        self.compact_button.configure(state="normal" if self._session is not None else "disabled")
+        self._timer_view.compact_button.configure(
+            state="normal" if self._session is not None else "disabled"
+        )
         if self._compact is not None:
             if self._session is None:
                 self.restore_main()
