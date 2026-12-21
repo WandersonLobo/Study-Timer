@@ -1,18 +1,21 @@
 """Aceite repetível com widgets Tk reais e banco temporário; sem suspensão física."""
 
+import _tkinter
 import ctypes
+import faulthandler
 import os
 import socket
 import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date
 from pathlib import Path
 from time import perf_counter
-from tkinter import BooleanVar, Misc
+from tkinter import Misc
 from unittest.mock import Mock
 
 import pytest
@@ -73,6 +76,15 @@ def native_app(
 _PREFER_NO_FULL_RENDER = False
 
 
+def _flush_tk_events(app: Application, limit: int = 100) -> None:
+    """Processa eventos pendentes sem bloquear em filas alimentadas por timers."""
+    app.update_idletasks()
+    flags = _tkinter.ALL_EVENTS | _tkinter.DONT_WAIT
+    for _ in range(limit):
+        if not app.tk.dooneevent(flags):
+            break
+
+
 def _kill_process_tree(pid: int) -> None:
     subprocess.run(
         ["taskkill", "/PID", str(pid), "/T", "/F"],
@@ -104,33 +116,21 @@ def _run_capture_subprocess(
         if child.poll() is None:
             _kill_process_tree(child.pid)
 
-    # O watchdog fora da thread Tk rompe travamentos de PrintWindow/DWM mesmo se
-    # a fila de eventos do Tk bloquear durante wait_variable.
     watchdog = threading.Timer(timeout_s, expire)
     watchdog.daemon = True
     watchdog.start()
-    done = BooleanVar(master=app, value=False)
-    job: str | None = None
-
-    def check_capture() -> None:
-        nonlocal job
-        job = None
-        if child.poll() is not None or timed_out.is_set():
-            done.set(True)
-        else:
-            job = app.after(10, check_capture)
-
+    flags = _tkinter.ALL_EVENTS | _tkinter.DONT_WAIT
+    deadline = perf_counter() + timeout_s
     try:
-        job = app.after(10, check_capture)
-        # update() tenta esvaziar toda a fila e pode nunca retornar quando
-        # renderizações alimentam novos timers. vwait termina por condição.
-        app.wait_variable(done)
+        while child.poll() is None and not timed_out.is_set() and perf_counter() < deadline:
+            for _ in range(20):
+                if not app.tk.dooneevent(flags):
+                    break
+            time.sleep(0.01)
         code = child.poll()
-        return (code if code is not None else -1), timed_out.is_set()
+        return (code if code is not None else -1), (code is None or timed_out.is_set())
     finally:
         watchdog.cancel()
-        if job is not None:
-            app.after_cancel(job)
         if child.poll() is None:
             _kill_process_tree(child.pid)
             child.kill()
@@ -144,7 +144,7 @@ def capture_evidence(app: Application, phase: str) -> None:
     if not directory:
         return
     app.deiconify()
-    app.update_idletasks()
+    _flush_tk_events(app)
     user = ctypes.WinDLL("user32", use_last_error=True)
     user.GetAncestor.argtypes = (ctypes.c_void_p, ctypes.c_uint)
     user.GetAncestor.restype = ctypes.c_void_p
@@ -153,8 +153,6 @@ def capture_evidence(app: Application, phase: str) -> None:
     full_render = not _PREFER_NO_FULL_RENDER
     code, timed_out = _run_capture_subprocess(app, hwnd, output, full_render=full_render)
     if full_render and (timed_out or code != 0):
-        # Em runners sem DWM ativo, PW_RENDERFULLCONTENT pode travar ou falhar;
-        # WM_PRINT clássico (flag 0) não depende da composição DWM.
         _PREFER_NO_FULL_RENDER = True
         code, timed_out = _run_capture_subprocess(app, hwnd, output, full_render=False)
     if timed_out:
@@ -674,14 +672,14 @@ def test_native_visual_evidence(
         )
     app.deiconify()
     app.geometry("1180x740")
-    app.update()
+    _flush_tk_events(app)
     assert_visible(app, app._timer_view.elapsed_label)
     capture_evidence(app, "timer")
     app.show_view("history")
     view = app._history_view
     for period in ReportPeriod:
         view.period_buttons[period].invoke()
-        app.update()
+        _flush_tk_events(app)
         assert view.report is not None and view.report.total_s > 0
         assert_visible(app, view.period_label)
         canvas = view.chart.canvas
@@ -704,7 +702,11 @@ if __name__ == "__main__":
         "period_history": test_native_period_history,
         "visual": test_native_visual_evidence,
     }
-    with pytest.MonkeyPatch.context() as patch:
-        mode = AppearanceMode(sys.argv[3]) if len(sys.argv) > 3 else AppearanceMode.DARK
-        with native_app(Path(sys.argv[2]), patch, mode) as state:
-            scenarios[sys.argv[1]](state, Path(sys.argv[2]), patch)
+    faulthandler.dump_traceback_later(35 if sys.argv[1] != "visual" else 90)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            mode = AppearanceMode(sys.argv[3]) if len(sys.argv) > 3 else AppearanceMode.DARK
+            with native_app(Path(sys.argv[2]), patch, mode) as state:
+                scenarios[sys.argv[1]](state, Path(sys.argv[2]), patch)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
