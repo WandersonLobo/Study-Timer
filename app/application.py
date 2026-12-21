@@ -24,6 +24,7 @@ from app.services.report_service import ReportService
 from app.services.study_type_service import StudyTypeService
 from app.services.timer_service import TimerService
 from app.ui import theme
+from app.ui.compact_timer import CompactTimer
 from app.ui.date_picker import DatePicker
 from app.ui.history_view import HistoryView
 from app.ui.study_type_dialog import StudyTypeDialog
@@ -47,6 +48,8 @@ class Application(ctk.CTk):
         self._types = types
         self._preferences = preferences
         self._type_dialog: StudyTypeDialog | None = None
+        self._compact: CompactTimer | None = None
+        self._compact_position: tuple[int, int] | None = None
         self._timer = timer
         self._power = WindowsPowerMonitor(lambda: timer.freeze(PauseReason.SUSPEND))
         self._reports = reports
@@ -84,6 +87,11 @@ class Application(ctk.CTk):
             button.pack(padx=16, pady=8)
             theme.keyboard_button(button)
             self._nav_buttons[name] = button
+        self.compact_button = ctk.CTkButton(
+            sidebar, text="Modo compacto", command=self.open_compact, state="disabled"
+        )
+        self.compact_button.pack(padx=16, pady=8)
+        theme.keyboard_button(self.compact_button)
         self.theme_menu = ctk.CTkOptionMenu(
             sidebar,
             values=["Claro", "Escuro"],
@@ -267,6 +275,33 @@ class Application(ctk.CTk):
             self._history_parent.period if self._history_parent else None,
         )
 
+    def open_compact(self) -> None:
+        if self._session is None or self._compact is not None:
+            return
+        window = CompactTimer(self, self.on_pause, self.on_start, self.on_finish, self.restore_main)
+        self._compact = window
+        try:
+            if self._compact_position is not None:
+                x, y = self._compact_position
+                window.geometry(f"+{x}+{y}")
+            self._render()
+            window.update_idletasks()
+            self.withdraw()
+            window.lift()
+        except Exception:
+            self.restore_main()
+            raise
+
+    def restore_main(self) -> None:
+        window = self._compact
+        if window is not None:
+            self.deiconify()
+            self._compact_position = (window.winfo_x(), window.winfo_y())
+            self._compact = None
+            window.destroy()
+            self._timer_view.render_elapsed(self._elapsed_s)
+            self.lift()
+
     def on_start(self) -> None:
         """Inicia ou retoma conforme o estado persistido."""
 
@@ -395,6 +430,17 @@ class Application(ctk.CTk):
         self._render()
 
     def _render(self) -> None:
+        self.compact_button.configure(state="normal" if self._session is not None else "disabled")
+        if self._compact is not None:
+            if self._session is None:
+                self.restore_main()
+            else:
+                self._compact.render(
+                    self._session.name,
+                    self._session.status == SessionStatus.RUNNING,
+                    self._failed,
+                    self._elapsed_s,
+                )
         self._timer_view.render(self._state, self._session, self._elapsed_s, self._failed)
 
     def _poll(self) -> None:
@@ -410,7 +456,7 @@ class Application(ctk.CTk):
                     elapsed = self._timer.get_elapsed_seconds()
                     if elapsed != self._elapsed_s:
                         self._elapsed_s = elapsed
-                        self._timer_view.render_elapsed(elapsed)
+                        (self._compact or self._timer_view).render_elapsed(elapsed)
                 else:
                     self._run(lambda: None)
             except Exception as error:
@@ -420,7 +466,7 @@ class Application(ctk.CTk):
                     "Contagem pausada",
                     "Foi detectada uma interrupção ou alteração do relógio. "
                     "A sessão foi pausada no último instante confiável.",
-                    parent=self,
+                    parent=self._compact or self,
                 )
         if not self._closed:
             self._tick_job = self.after(TICK_INTERVAL_MS, self._poll)
@@ -470,7 +516,7 @@ class Application(ctk.CTk):
             else "Não foi possível confirmar a operação. A contagem foi interrompida. "
             "Tente novamente. A janela permanecerá aberta se os dados não puderem ser salvos."
         )
-        messagebox.showerror("StudyTimer", message, parent=self)
+        messagebox.showerror("StudyTimer", message, parent=self._compact or self)
 
     def on_close(self) -> None:
         """Persiste pausa antes de cancelar callbacks e destruir a janela."""
