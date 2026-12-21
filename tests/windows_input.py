@@ -220,7 +220,7 @@ def close_window(hwnd: int) -> None:
     _user32().PostMessageW(hwnd, 0x0010, 0, 0)
 
 
-def capture_window(hwnd: int, output: Path) -> None:
+def capture_window(hwnd: int, output: Path, *, render_full: bool = True) -> None:
     """Captura PrintWindow em PNG; nunca captura o desktop ou outras janelas."""
     user = _user32()
     rect = Rect()
@@ -252,7 +252,8 @@ def capture_window(hwnd: int, output: Path) -> None:
     bitmap = gdi.CreateCompatibleBitmap(dc, width, height)
     previous = gdi.SelectObject(memory, bitmap)
     try:
-        if not user.PrintWindow(hwnd, memory, 2):
+        captured = bool(render_full and user.PrintWindow(hwnd, memory, 2))
+        if not captured and not user.PrintWindow(hwnd, memory, 0):
             raise DesktopUnavailable("A captura da janela não foi aceita pelo Windows.")
         gdi.SelectObject(memory, previous)
         header = BitmapHeader(ctypes.sizeof(BitmapHeader), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)

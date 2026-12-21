@@ -6,6 +6,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date
@@ -69,8 +70,76 @@ def native_app(
         connection.close()
 
 
+_PREFER_NO_FULL_RENDER = False
+
+
+def _kill_process_tree(pid: int) -> None:
+    subprocess.run(
+        ["taskkill", "/PID", str(pid), "/T", "/F"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+        check=False,
+    )
+
+
+def _run_capture_subprocess(
+    app: Application, hwnd: int, output: Path, *, full_render: bool, timeout_s: float = 10.0
+) -> tuple[int, bool]:
+    command = [
+        sys.executable,
+        "-m",
+        "tests.capture_native_window",
+        str(os.getpid()),
+        str(hwnd),
+        str(output),
+    ]
+    if not full_render:
+        command.append("--no-full-render")
+    child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    timed_out = threading.Event()
+
+    def expire() -> None:
+        timed_out.set()
+        if child.poll() is None:
+            _kill_process_tree(child.pid)
+
+    # O watchdog fora da thread Tk rompe travamentos de PrintWindow/DWM mesmo se
+    # a fila de eventos do Tk bloquear durante wait_variable.
+    watchdog = threading.Timer(timeout_s, expire)
+    watchdog.daemon = True
+    watchdog.start()
+    done = BooleanVar(master=app, value=False)
+    job: str | None = None
+
+    def check_capture() -> None:
+        nonlocal job
+        job = None
+        if child.poll() is not None or timed_out.is_set():
+            done.set(True)
+        else:
+            job = app.after(10, check_capture)
+
+    try:
+        job = app.after(10, check_capture)
+        # update() tenta esvaziar toda a fila e pode nunca retornar quando
+        # renderizações alimentam novos timers. vwait termina por condição.
+        app.wait_variable(done)
+        code = child.poll()
+        return (code if code is not None else -1), timed_out.is_set()
+    finally:
+        watchdog.cancel()
+        if job is not None:
+            app.after_cancel(job)
+        if child.poll() is None:
+            _kill_process_tree(child.pid)
+            child.kill()
+        child.wait(timeout=5)
+
+
 def capture_evidence(app: Application, phase: str) -> None:
     """Captura somente a janela sintética, processando WM_PRINT no processo Tk."""
+    global _PREFER_NO_FULL_RENDER
     directory = os.environ.get("STUDYTIMER_EVIDENCE_DIR")
     if not directory:
         return
@@ -81,52 +150,17 @@ def capture_evidence(app: Application, phase: str) -> None:
     user.GetAncestor.restype = ctypes.c_void_p
     hwnd = int(user.GetAncestor(app.winfo_id(), 2))
     output = Path(directory) / f"{sys.argv[1]}-{app._appearance.value}-{phase}.png"
-    child = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "tests.capture_native_window",
-            str(os.getpid()),
-            str(hwnd),
-            str(output),
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    deadline = perf_counter() + 20
-    done = BooleanVar(master=app, value=False)
-    job: str | None = None
-
-    def check_capture() -> None:
-        nonlocal job
-        job = None
-        if child.poll() is not None or perf_counter() >= deadline:
-            done.set(True)
-        else:
-            job = app.after(10, check_capture)
-
-    try:
-        job = app.after(10, check_capture)
-        # update() tenta esvaziar toda a fila e pode nunca retornar quando
-        # renderizações alimentam novos timers. vwait termina por condição.
-        app.wait_variable(done)
-        if child.poll() is None:
-            raise RuntimeError("Prazo de captura da janela excedido.")
-        if child.returncode != 0:
-            raise RuntimeError("Não foi possível capturar a janela de teste.")
-    finally:
-        if job is not None:
-            app.after_cancel(job)
-        if child.poll() is None:
-            subprocess.run(
-                ["taskkill", "/PID", str(child.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=False,
-            )
-            child.kill()
-        child.wait(timeout=5)
+    full_render = not _PREFER_NO_FULL_RENDER
+    code, timed_out = _run_capture_subprocess(app, hwnd, output, full_render=full_render)
+    if full_render and (timed_out or code != 0):
+        # Em runners sem DWM ativo, PW_RENDERFULLCONTENT pode travar ou falhar;
+        # WM_PRINT clássico (flag 0) não depende da composição DWM.
+        _PREFER_NO_FULL_RENDER = True
+        code, timed_out = _run_capture_subprocess(app, hwnd, output, full_render=False)
+    if timed_out:
+        raise RuntimeError("Prazo de captura da janela excedido.")
+    if code != 0:
+        raise RuntimeError("Não foi possível capturar a janela de teste.")
 
 
 def step(app: Application, source: FakeClock, seconds: int) -> None:
@@ -640,14 +674,14 @@ def test_native_visual_evidence(
         )
     app.deiconify()
     app.geometry("1180x740")
-    app.update_idletasks()
+    app.update()
     assert_visible(app, app._timer_view.elapsed_label)
     capture_evidence(app, "timer")
     app.show_view("history")
     view = app._history_view
     for period in ReportPeriod:
         view.period_buttons[period].invoke()
-        app.update_idletasks()
+        app.update()
         assert view.report is not None and view.report.total_s > 0
         assert_visible(app, view.period_label)
         canvas = view.chart.canvas

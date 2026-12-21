@@ -156,6 +156,17 @@ Não há suporte declarado a Python 3.13+.
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+Para bloquear commits locais quando dependências, lint, formatação, tipagem ou
+os testes de regras/persistência falharem, ative o hook versionado:
+
+```powershell
+git config --local core.hooksPath .githooks
+```
+
+Para incluir também os cenários `native_ui` no hook, defina
+`STUDYTIMER_PRECOMMIT_NATIVE=1`. Os testes usam apenas bancos temporários e
+relógios simulados.
+
 Consulte [arquitetura](docs/architecture.md), [diagrama de classes UML](docs/uml_diagram.md)
 e [plano de testes](docs/testing.md)
 para os contratos, limites desta etapa e próximos passos.
