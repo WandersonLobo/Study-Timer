@@ -48,6 +48,7 @@ class Widget:
     grid_columnconfigure = grid
     title = grid
     geometry = grid
+    overrideredirect = grid
     resizable = grid
     attributes = grid
     withdraw = grid
@@ -420,9 +421,9 @@ def test_compact_controls_preserve_session_and_jobs(
     setup_ui: tuple[Any, TimerService, StudyRepository, FakeClock, Mock],
 ) -> None:
     app, timer, repository, source, dialogs = setup_ui
-    app.open_compact()
-    assert not app._compact
-    app.on_start()
+    app._timer_view.compact_button.options["command"]()
+    assert app._compact.end.options["state"] == "disabled"
+    app._compact.toggle.options["command"]()
     session = timer.get_active_session()
     assert session is not None
     jobs = dict(app.jobs)
@@ -434,7 +435,7 @@ def test_compact_controls_preserve_session_and_jobs(
     app.fire(250)
     assert window.clock.options["text"] == "00:00:02"
     window.toggle.options["command"]()
-    assert window.toggle.options["text"] == "Retomar"
+    assert window.toggle.options["text"] == "▶"
     window.expand.options["command"]()
     assert window.destroyed
     app.open_compact()
@@ -446,5 +447,36 @@ def test_compact_controls_preserve_session_and_jobs(
     source.advance(SECOND_NS)
     dialogs.askyesno.return_value = True
     window.end.options["command"]()
-    assert app._compact is None and timer.get_active_session() is None
+    assert app._compact is window and timer.get_active_session() is None
+    assert window.clock.options["text"] == "00:00:00"
+    assert window.end.options["state"] == "disabled"
+    window.toggle.options["command"]()
+    second = timer.get_active_session()
+    assert second is not None and second.id != session.id
+    assert window.toggle.options["text"] == "⏸"
     assert completed_seconds(repository, session.id) == 3
+
+
+def test_compact_failed_finish_preserves_display_until_retry(
+    setup_ui: tuple[Any, TimerService, StudyRepository, FakeClock, Mock],
+    connection: sqlite3.Connection,
+) -> None:
+    app, timer, repository, source, dialogs = setup_ui
+    app.open_compact()
+    window = app._compact
+    window.toggle.options["command"]()
+    session = timer.get_active_session()
+    assert session is not None
+    source.advance(SECOND_NS)
+    app.fire(250)
+    dialogs.askyesno.return_value = True
+    connection.set_authorizer(deny_commit)
+    try:
+        window.end.options["command"]()
+    finally:
+        connection.set_authorizer(None)
+    dialogs.showerror.assert_called_once()
+    assert app._compact is window and window.clock.options["text"] == "00:00:01"
+    window.end.options["command"]()
+    assert window.clock.options["text"] == "00:00:00"
+    assert completed_seconds(repository, session.id) == 1
