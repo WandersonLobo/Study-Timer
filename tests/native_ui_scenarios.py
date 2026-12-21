@@ -200,7 +200,7 @@ def test_native_full_cycle_and_minimum_window(
     session = timer.get_active_session()
     assert session is not None
     assert app._timer_view.name_entry.cget("state") == "disabled"
-    app.compact_button.invoke()
+    app._timer_view.compact_button.invoke()
     compact = app._compact
     assert compact is not None
     deadline = time.monotonic() + 2
@@ -210,6 +210,14 @@ def test_native_full_cycle_and_minimum_window(
             break
         time.sleep(0.01)
     assert compact.winfo_viewable()
+    assert compact.overrideredirect()
+    drag_surface = compact.expand.master._canvas
+    old_x, old_y = compact.winfo_x(), compact.winfo_y()
+    drag_surface.event_generate("<ButtonPress-1>", x=80, y=12)
+    drag_surface.event_generate("<B1-Motion>", x=100, y=24)
+    app.update_idletasks()
+    assert (compact.winfo_x(), compact.winfo_y()) == (old_x + 20, old_y + 12)
+    assert compact.toggle.winfo_ismapped() and compact.end.winfo_ismapped()
     assert app.state() == "withdrawn"
     step(app, source, 2)
     assert compact.clock.cget("text") == "00:00:02"
