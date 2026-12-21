@@ -107,7 +107,8 @@ class CompactTimer(ctk.CTkToplevel):  # type: ignore[misc]
         ):
             self._finish()
 
-    def render(self, name: str, running: bool, failed: bool, elapsed: int) -> None:
+    def render(self, active: bool, running: bool, elapsed: int) -> None:
+        self.end.configure(state="normal" if active else "disabled")
         self.toggle.configure(
             text="⏸" if running else "▶", command=self._pause if running else self._resume
         )
