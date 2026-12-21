@@ -9,7 +9,7 @@ from app.ui import theme
 from app.ui.formatting import format_clock
 
 
-class CompactTimer(ctk.CTkToplevel):
+class CompactTimer(ctk.CTkToplevel):  # type: ignore[misc]  # CustomTkinter não fornece stubs.
     def __init__(
         self,
         master: ctk.CTk,
