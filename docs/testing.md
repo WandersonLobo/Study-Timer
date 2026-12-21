@@ -32,6 +32,11 @@ python -m mypy
 python -m pytest
 ```
 
+O repositório inclui `.githooks/pre-commit` (invocando `packaging/pre_commit.py`)
+para bloquear `git commit` se `pip check`, `ruff`, `mypy` ou `pytest -m "not native_ui and not build"`
+falharem. Ative localmente com `git config --local core.hooksPath .githooks`
+(e defina `STUDYTIMER_PRECOMMIT_NATIVE=1` caso deseje incluir `native_ui`).
+
 Testes do pacote são pulados fora do ambiente exigido: o smoke requer
 `STUDYTIMER_BUILD_DIR`; Tk real e fluxos externos têm opt-ins próprios.
 Essa conveniência da execução local não se aplica aos gates da CI: as etapas

@@ -12,6 +12,10 @@ de persistência interrompem a contagem e são sinalizadas sem confirmar dados.
 A tela Cronômetro permite iniciar, pausar, retomar e finalizar, com atualização
 de 250 ms e ponto de recuperação local a cada 5 s, gravado em segundo plano.
 O nome fica bloqueado até finalizar a sessão.
+Com uma sessão em andamento ou pausada, **Modo compacto** abre uma janela pequena
+com o tempo e os controles de pausa, retomada e finalização. Arraste pela barra de título.
+Use **Desafixar** para permitir que outras janelas a cubram. **Expandir** ou o **X** da
+janela compacta retorna à janela principal e preserva o estado da sessão.
 Ao reabrir, um diálogo permite retomar, finalizar ou manter a sessão pausada.
 Fechar a janela salva uma pausa; falhas mantêm a janela aberta para nova tentativa.
 Suspensão/hibernação e retomada do Windows congelam a contagem e mantêm a sessão
@@ -155,6 +159,17 @@ Não há suporte declarado a Python 3.13+.
 .\.venv\Scripts\python.exe -m mypy
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+Para bloquear commits locais quando dependências, lint, formatação, tipagem ou
+os testes de regras/persistência falharem, ative o hook versionado:
+
+```powershell
+git config --local core.hooksPath .githooks
+```
+
+Para incluir também os cenários `native_ui` no hook, defina
+`STUDYTIMER_PRECOMMIT_NATIVE=1`. Os testes usam apenas bancos temporários e
+relógios simulados.
 
 Consulte [arquitetura](docs/architecture.md), [diagrama de classes UML](docs/uml_diagram.md)
 e [plano de testes](docs/testing.md)

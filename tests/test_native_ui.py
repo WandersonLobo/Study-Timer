@@ -19,29 +19,42 @@ pytestmark = [
 
 
 def run_scenario(scenario: str, mode: str, tmp_path: Path) -> subprocess.CompletedProcess[str]:
-    # A captura visual tem quatro subprocessos, cada um com prazo próprio de 20 s.
-    process = subprocess.Popen(
-        [sys.executable, "-m", "tests.native_ui_scenarios", scenario, str(tmp_path), mode],
-        cwd=Path(__file__).resolve().parent.parent,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        stdout, stderr = process.communicate(timeout=120 if scenario == "visual" else 45)
-    except subprocess.TimeoutExpired:
-        # O redirector da venv pode ter filhos que ainda mantêm os pipes abertos.
-        subprocess.run(
-            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-            check=False,
+    stdout_path = tmp_path / f"{scenario}-{mode}-stdout.log"
+    stderr_path = tmp_path / f"{scenario}-{mode}-stderr.log"
+    timed_out: subprocess.TimeoutExpired | None = None
+    with (
+        stdout_path.open("w", encoding="utf-8") as stdout_file,
+        stderr_path.open("w", encoding="utf-8") as stderr_file,
+    ):
+        process = subprocess.Popen(
+            [sys.executable, "-m", "tests.native_ui_scenarios", scenario, str(tmp_path), mode],
+            cwd=Path(__file__).resolve().parent.parent,
+            stdout=stdout_file,
+            stderr=stderr_file,
+            text=True,
         )
-        process.kill()
-        process.communicate(timeout=5)
-        raise
-    return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+        try:
+            process.wait(timeout=120 if scenario == "visual" else 45)
+        except subprocess.TimeoutExpired as error:
+            timed_out = error
+            # O redirector da venv pode ter filhos que ainda mantêm os arquivos abertos.
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+            process.kill()
+            process.wait(timeout=5)
+    stdout_text = stdout_path.read_text(encoding="utf-8", errors="replace")
+    stderr_text = stderr_path.read_text(encoding="utf-8", errors="replace")
+    if timed_out is not None:
+        details = (stderr_text + stdout_text).strip()
+        if details:
+            timed_out.add_note(details)
+        raise timed_out
+    return subprocess.CompletedProcess(process.args, process.returncode, stdout_text, stderr_text)
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])

@@ -48,6 +48,16 @@ class Widget:
     grid_columnconfigure = grid
     title = grid
     geometry = grid
+    resizable = grid
+    attributes = grid
+    withdraw = grid
+    deiconify = grid
+
+    def winfo_x(self) -> int:
+        return 20
+
+    winfo_y = winfo_x
+
     minsize = grid
     protocol = grid
     lift = grid
@@ -147,6 +157,7 @@ def ui_modules(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ModuleType, Mo
     for name, relative in (
         ("app.ui.theme", "app/ui/theme.py"),
         ("app.ui.study_type_dialog", "app/ui/study_type_dialog.py"),
+        ("app.ui.compact_timer", "app/ui/compact_timer.py"),
         ("app.ui.timer_view", "app/ui/timer_view.py"),
         ("app.ui.study_chart", "app/ui/study_chart.py"),
         ("app.ui.date_picker", "app/ui/date_picker.py"),
@@ -403,3 +414,37 @@ def test_close_before_recovery_dialog_cancels_all_pending_callbacks(
     app.on_close()
     assert app.destroyed and not app.jobs
     dialogs.askyesnocancel.assert_not_called()
+
+
+def test_compact_controls_preserve_session_and_jobs(
+    setup_ui: tuple[Any, TimerService, StudyRepository, FakeClock, Mock],
+) -> None:
+    app, timer, repository, source, dialogs = setup_ui
+    app.open_compact()
+    assert not app._compact
+    app.on_start()
+    session = timer.get_active_session()
+    assert session is not None
+    jobs = dict(app.jobs)
+    app.open_compact()
+    window: Any = app._compact
+    app.open_compact()
+    assert app._compact is window and app.jobs == jobs
+    source.advance(2 * SECOND_NS)
+    app.fire(250)
+    assert window.clock.options["text"] == "00:00:02"
+    window.toggle.options["command"]()
+    assert window.toggle.options["text"] == "Retomar"
+    window.expand.options["command"]()
+    assert window.destroyed
+    app.open_compact()
+    window = app._compact
+    window.toggle.options["command"]()
+    dialogs.askyesno.return_value = False
+    window.end.options["command"]()
+    assert app._compact is window
+    source.advance(SECOND_NS)
+    dialogs.askyesno.return_value = True
+    window.end.options["command"]()
+    assert app._compact is None and timer.get_active_session() is None
+    assert completed_seconds(repository, session.id) == 3

@@ -26,7 +26,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["main.py", "app", "tests", "packaging/check_bundle.py", "packaging/lock_dependencies.py", "packaging/ci_checks.py"]
+files = ["main.py", "app", "tests", "packaging/check_bundle.py", "packaging/lock_dependencies.py", "packaging/ci_checks.py", "packaging/pre_commit.py"]
 strict = true
 
 [[tool.mypy.overrides]]
