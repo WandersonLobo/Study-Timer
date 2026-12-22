@@ -87,11 +87,6 @@ class Application(ctk.CTk):
             button.pack(padx=16, pady=8)
             theme.keyboard_button(button)
             self._nav_buttons[name] = button
-        self.compact_button = ctk.CTkButton(
-            sidebar, text="Modo compacto", command=self.open_compact, state="disabled"
-        )
-        self.compact_button.pack(padx=16, pady=8)
-        theme.keyboard_button(self.compact_button)
         self.theme_menu = ctk.CTkOptionMenu(
             sidebar,
             values=["Claro", "Escuro"],
@@ -117,6 +112,7 @@ class Application(ctk.CTk):
             self.on_finish,
             self.on_create_type,
             self.on_manage_types,
+            self.open_compact,
         )
         self._reload_types()
         self._history_view = HistoryView(
@@ -276,7 +272,7 @@ class Application(ctk.CTk):
         )
 
     def open_compact(self) -> None:
-        if self._session is None or self._compact is not None:
+        if self._compact is not None:
             return
         window = CompactTimer(self, self.on_pause, self.on_start, self.on_finish, self.restore_main)
         self._compact = window
@@ -430,17 +426,9 @@ class Application(ctk.CTk):
         self._render()
 
     def _render(self) -> None:
-        self.compact_button.configure(state="normal" if self._session is not None else "disabled")
         if self._compact is not None:
-            if self._session is None:
-                self.restore_main()
-            else:
-                self._compact.render(
-                    self._session.name,
-                    self._session.status == SessionStatus.RUNNING,
-                    self._failed,
-                    self._elapsed_s,
-                )
+            running = self._session is not None and self._session.status == SessionStatus.RUNNING
+            self._compact.render(self._session is not None, running, self._elapsed_s)
         self._timer_view.render(self._state, self._session, self._elapsed_s, self._failed)
 
     def _poll(self) -> None:

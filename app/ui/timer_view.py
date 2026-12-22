@@ -20,6 +20,7 @@ class TimerView(ctk.CTkFrame):
         on_finish: Callable[[], None],
         on_create_type: Callable[[], None],
         on_manage_types: Callable[[], None],
+        on_compact: Callable[[], None],
     ) -> None:
         super().__init__(master, fg_color=theme.BACKGROUND)
         self._types: dict[int, StudyType] = {}
@@ -97,10 +98,27 @@ class TimerView(ctk.CTkFrame):
             border_color=theme.BORDER,
         )
         self.name_entry.grid(row=5, column=0, padx=24, pady=(4, 12), sticky="ew")
-        self.elapsed_label = ctk.CTkLabel(
-            body, text="00:00:00", font=("Consolas", 56), text_color=theme.TEXT
+        clock_row = ctk.CTkFrame(body, fg_color="transparent")
+        clock_row.grid(row=6, column=0, padx=12, pady=12)
+        clock_row.grid_columnconfigure(0, minsize=64)
+        clock_row.grid_columnconfigure(2, minsize=64)
+        self.compact_button = ctk.CTkButton(
+            clock_row,
+            text="↘",
+            font=("Segoe UI Symbol", 20),
+            command=on_compact,
+            width=32,
+            height=30,
+            fg_color="transparent",
+            text_color=theme.TEXT,
+            hover_color=theme.SELECTION,
         )
-        self.elapsed_label.grid(row=6, column=0, padx=12, pady=20)
+        self.compact_button.grid(row=0, column=2, sticky="ne")
+        theme.keyboard_button(self.compact_button)
+        self.elapsed_label = ctk.CTkLabel(
+            clock_row, text="00:00:00", font=("Consolas", 56), text_color=theme.TEXT
+        )
+        self.elapsed_label.grid(row=0, column=1, pady=8)
         actions = ctk.CTkFrame(body, fg_color="transparent")
         actions.grid(row=7, column=0, padx=12, pady=(4, 24))
         self.start_button = ctk.CTkButton(
