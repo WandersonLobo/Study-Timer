@@ -48,6 +48,9 @@ try {
     foreach ($file in @('main.py', 'pyproject.toml', 'requirements.txt', 'requirements-dev.txt', '.gitignore')) {
         Copy-Item -LiteralPath (Join-Path $projectRoot $file) -Destination $stage
     }
+    $hooks = Join-Path $stage '.githooks'
+    New-Item -ItemType Directory -Path $hooks -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $projectRoot '.githooks\pre-commit') -Destination $hooks
     Invoke-CheckedPython -Arguments @('-m', 'venv', (Join-Path $stage '.venv'))
     $Python = Join-Path $stage '.venv\Scripts\python.exe'
     Set-Location -LiteralPath $stage
