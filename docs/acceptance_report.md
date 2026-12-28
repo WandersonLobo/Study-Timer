@@ -1,5 +1,22 @@
 # Aceite do MVP e da distribuição
 
+## Atualização da preparação v1.2.0 — 28/12/2026
+
+O [PR #14](https://github.com/WandersonLobo/Study-Timer/pull/14) integrou as
+correções de CI na `develop` em `c700206`. O
+[workflow desse commit](https://github.com/WandersonLobo/Study-Timer/actions/runs/52195780192)
+aprovou `quality`, `native (light)`, `native (dark)` e `package` no Windows.
+O gate do pacote inclui os seis smoke de abertura/migração e os quatro fluxos
+externos do executável, sem aceitar casos ignorados. Isso substitui o estado
+**pendente** da execução remota descrita na rodada histórica abaixo; os fatos
+e hashes daquela rodada permanecem registrados como histórico.
+
+A migração v1→v2, os ciclos do cronômetro, o modo compacto, os relatórios e os
+temas têm cobertura automatizada. O aceite em Windows 10/11 limpo e offline,
+as transições físicas de suspensão/hibernação e DPI entre equipamentos ainda
+precisam de execução própria. O pacote candidato v1.2.0 requer validação antes
+da tag e da publicação estável.
+
 Registro de 30/10/2026. Dados sintéticos e bancos temporários, sem dados pessoais.
 Ambiente de desenvolvimento: Windows x64, Python 3.12.10, Tcl/Tk 8.6,
 dependências fixadas com hashes. Nenhum commit é produzido por esta validação.

@@ -138,3 +138,46 @@ jobs:
             dist/StudyTimer-Windows-v*.zip.sha256
           retention-days: 7
           if-no-files-found: error
+
+  publish:
+    name: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [quality, native, package]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verificar tag, versão e origem
+        run: |
+          $version = (& python -c "import app, tomllib; assert tomllib.load(open('pyproject.toml', 'rb'))['project']['version'] == app.__version__; print(app.__version__)").Trim()
+          if ($LASTEXITCODE -ne 0 -or $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag e versão divergentes.' }
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw 'Não foi possível verificar a main.' }
+          $mainSha = (git rev-parse FETCH_HEAD).Trim()
+          $tagSha = (git rev-parse HEAD).Trim()
+          if ($mainSha -ne $tagSha) { throw 'A tag não aponta para o commit atual da main.' }
+      - name: Publicar pacote validado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY -n StudyTimer-Windows-x64 -D release-artifacts
+          if ($LASTEXITCODE -ne 0) { throw 'Não foi possível recuperar o pacote validado.' }
+          $archive = Join-Path 'release-artifacts' "StudyTimer-Windows-$env:GITHUB_REF_NAME.zip"
+          $checksum = "$archive.sha256"
+          if (-not (Test-Path -LiteralPath $archive) -or -not (Test-Path -LiteralPath $checksum)) { throw 'Pacote ou checksum ausente.' }
+          $parts = (Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+'
+          if ($parts.Count -ne 2 -or $parts[1] -ne (Split-Path $archive -Leaf)) { throw 'Nome do pacote divergente no checksum.' }
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $parts[0].ToLowerInvariant()) { throw 'SHA-256 do pacote divergente.' }
+          gh release create $env:GITHUB_REF_NAME $archive $checksum --verify-tag --title "StudyTimer $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          if ($LASTEXITCODE -ne 0) { throw 'Não foi possível publicar a release.' }

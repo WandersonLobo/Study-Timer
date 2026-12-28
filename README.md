@@ -3,6 +3,7 @@
 Aplicativo desktop de estudos para Windows 10/11 x64, feito com Python 3.12,
 CustomTkinter e SQLite. Dados locais, uso offline e somente duas telas:
 Cronômetro e Histórico. Baseado na especificação técnica v1.1 revisada.
+As mudanças da versão 1.2.0 estão no [histórico de alterações](CHANGELOG.md).
 
 **Estado atual: cronômetro, recuperação, relatórios e Histórico.** Iniciar,
 pausar, retomar, finalizar e salvar checkpoints funcionam pelos serviços e testes
@@ -197,7 +198,7 @@ Com a venv Python 3.12 x64 criada, execute no Windows:
 O script usa exclusivamente [StudyTimer.spec](packaging/StudyTimer.spec), inclui
 os recursos do CustomTkinter, roda qualidade, Tk real e abertura do executável,
 e compacta a pasta inteira
-`dist/StudyTimer/`. Gera `StudyTimer-Windows-v0.1.0.zip` e o arquivo `.sha256`.
+`dist/StudyTimer/`. Gera `StudyTimer-Windows-v1.2.0.zip` e o arquivo `.sha256`.
 O ícone atual é provisório. O build e o smoke locais foram aprovados; o aceite
 em Windows limpo continua pendente.
 O build cria um ambiente novo em `C:\StudyTimerBuild\<id>`, copia apenas fontes e
@@ -209,8 +210,8 @@ A entrega local do bloco 4 está em `dist/bloco4/StudyTimer/StudyTimer.exe`,
 acompanhada da pasta completa, e em `dist/StudyTimer-Windows-v0.1.0-bloco4.zip`.
 Preserve `_internal` ao lado do executável; para transportar, extraia o ZIP
 inteiro. Essa cópia passou na verificação de privacidade e nos seis smoke do
-artefato original. Os quatro fluxos externos corrigidos continuam pendentes
-por rejeição da nova execução; confira o estado e o hash no
+artefato original. Os quatro fluxos externos passaram na CI Windows da branch
+`develop`; confira o estado e o hash da entrega histórica no
 [relatório de aceite](docs/acceptance_report.md#executável-entregue-a-pedido-do-usuário).
 
 Para incluir os fluxos externos de mouse/teclado, use um desktop Windows
@@ -237,7 +238,7 @@ testada em Windows limpo antes de ser anunciada como pronta.
 Confira a procedência do pacote e compare o SHA-256 com o publicado pelo projeto:
 
 ```powershell
-Get-FileHash .\StudyTimer-Windows-v0.1.0.zip -Algorithm SHA256
+Get-FileHash .\StudyTimer-Windows-v1.2.0.zip -Algorithm SHA256
 ```
 
 SHA-256 histórico do pacote local gerado em 30/10/2026; o pacote do bloco 4
