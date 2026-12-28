@@ -72,8 +72,8 @@ def _prepare_profile(profile: Path, mode: str) -> None:
 
 def _evidence(profile: Path, name: str, hwnd: int, pid: int) -> None:
     destination = Path(os.environ.get("STUDYTIMER_EVIDENCE_DIR", str(profile / "evidence")))
-    # PrintWindow pode aguardar uma janela travada: limitar o capturador por
-    # subprocesso mantém o prazo do teste e libera seus recursos pelo Windows.
+    # Limitar o capturador por subprocesso mantém o prazo do teste e libera
+    # seus recursos pelo Windows se a captura GDI travar.
     process = subprocess.Popen(
         [
             sys.executable,
@@ -92,7 +92,7 @@ def _evidence(profile: Path, name: str, hwnd: int, pid: int) -> None:
     except BaseException as error:
         try:
             # Na venv, python.exe pode ser um redirector com outro processo
-            # filho. Encerrar só o lançador deixaria PrintWindow bloqueado.
+            # filho. Encerrar só o lançador deixaria a captura bloqueada.
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,

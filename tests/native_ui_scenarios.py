@@ -90,15 +90,20 @@ def _run_capture_subprocess(hwnd: int, output: Path, timeout_s: float = 10.0) ->
         str(hwnd),
         str(output),
     ]
+    child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        return subprocess.run(
-            command,
+        return child.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as error:
+        # Na venv Windows o lançador pode ter um Python filho ainda em execução.
+        subprocess.run(
+            ["taskkill", "/PID", str(child.pid), "/T", "/F"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=timeout_s,
+            timeout=10,
             check=False,
-        ).returncode
-    except subprocess.TimeoutExpired as error:
+        )
+        child.kill()
+        child.wait(timeout=5)
         raise RuntimeError("Prazo de captura da janela excedido.") from error
 
 
