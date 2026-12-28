@@ -154,7 +154,6 @@ def _user32() -> ctypes.WinDLL:
     user.GetWindowDC.argtypes = (wintypes.HWND,)
     user.GetWindowDC.restype = wintypes.HDC
     user.ReleaseDC.argtypes = (wintypes.HWND, wintypes.HDC)
-    user.PrintWindow.argtypes = (wintypes.HWND, wintypes.HDC, wintypes.UINT)
     user.AttachThreadInput.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
     user.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
     user.WindowFromPoint.argtypes = (Point,)
@@ -220,8 +219,8 @@ def close_window(hwnd: int) -> None:
     _user32().PostMessageW(hwnd, 0x0010, 0, 0)
 
 
-def capture_window(hwnd: int, output: Path, *, render_full: bool = True) -> None:
-    """Captura PrintWindow em PNG; nunca captura o desktop ou outras janelas."""
+def capture_window(hwnd: int, output: Path) -> None:
+    """Captura o DC da janela em PNG, sem enviar WM_PRINT ao processo Tk."""
     user = _user32()
     rect = Rect()
     if not user.GetWindowRect(hwnd, ctypes.byref(rect)):
@@ -238,6 +237,18 @@ def capture_window(hwnd: int, output: Path, *, render_full: bool = True) -> None
     gdi.SelectObject.restype = wintypes.HGDIOBJ
     gdi.DeleteObject.argtypes = (wintypes.HGDIOBJ,)
     gdi.DeleteDC.argtypes = (wintypes.HDC,)
+    gdi.BitBlt.argtypes = (
+        wintypes.HDC,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.HDC,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.DWORD,
+    )
+    gdi.BitBlt.restype = wintypes.BOOL
     gdi.GetDIBits.argtypes = (
         wintypes.HDC,
         wintypes.HBITMAP,
@@ -252,8 +263,7 @@ def capture_window(hwnd: int, output: Path, *, render_full: bool = True) -> None
     bitmap = gdi.CreateCompatibleBitmap(dc, width, height)
     previous = gdi.SelectObject(memory, bitmap)
     try:
-        captured = bool(render_full and user.PrintWindow(hwnd, memory, 2))
-        if not captured and not user.PrintWindow(hwnd, memory, 0):
+        if not gdi.BitBlt(memory, 0, 0, width, height, dc, 0, 0, 0x00CC0020):
             raise DesktopUnavailable("A captura da janela não foi aceita pelo Windows.")
         gdi.SelectObject(memory, previous)
         header = BitmapHeader(ctypes.sizeof(BitmapHeader), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)

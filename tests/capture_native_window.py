@@ -1,4 +1,4 @@
-"""Captura uma janela Tk do processo pai, sem bloquear seu loop de eventos."""
+"""Captura uma janela Tk do processo pai, sem enviar WM_PRINT."""
 
 import argparse
 from pathlib import Path
@@ -11,11 +11,10 @@ def main() -> None:
     parser.add_argument("pid", type=int)
     parser.add_argument("hwnd", type=int)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--no-full-render", action="store_true")
     args = parser.parse_args()
     if args.hwnd not in windows_for_pid(args.pid):
         raise RuntimeError("A captura deve pertencer ao processo de teste.")
-    capture_window(args.hwnd, args.output, render_full=not args.no_full_render)
+    capture_window(args.hwnd, args.output)
 
 
 if __name__ == "__main__":

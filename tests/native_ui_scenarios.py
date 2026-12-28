@@ -8,7 +8,6 @@ import socket
 import sqlite3
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -73,9 +72,6 @@ def native_app(
         connection.close()
 
 
-_PREFER_NO_FULL_RENDER = False
-
-
 def _flush_tk_events(app: Application, limit: int = 100) -> None:
     """Processa eventos pendentes sem bloquear em filas alimentadas por timers."""
     app.update_idletasks()
@@ -85,19 +81,7 @@ def _flush_tk_events(app: Application, limit: int = 100) -> None:
             break
 
 
-def _kill_process_tree(pid: int) -> None:
-    subprocess.run(
-        ["taskkill", "/PID", str(pid), "/T", "/F"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=10,
-        check=False,
-    )
-
-
-def _run_capture_subprocess(
-    app: Application, hwnd: int, output: Path, *, full_render: bool, timeout_s: float = 10.0
-) -> tuple[int, bool]:
+def _run_capture_subprocess(hwnd: int, output: Path, timeout_s: float = 10.0) -> int:
     command = [
         sys.executable,
         "-m",
@@ -106,40 +90,20 @@ def _run_capture_subprocess(
         str(hwnd),
         str(output),
     ]
-    if not full_render:
-        command.append("--no-full-render")
-    child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    timed_out = threading.Event()
-
-    def expire() -> None:
-        timed_out.set()
-        if child.poll() is None:
-            _kill_process_tree(child.pid)
-
-    watchdog = threading.Timer(timeout_s, expire)
-    watchdog.daemon = True
-    watchdog.start()
-    flags = _tkinter.ALL_EVENTS | _tkinter.DONT_WAIT
-    deadline = perf_counter() + timeout_s
     try:
-        while child.poll() is None and not timed_out.is_set() and perf_counter() < deadline:
-            for _ in range(20):
-                if not app.tk.dooneevent(flags):
-                    break
-            time.sleep(0.01)
-        code = child.poll()
-        return (code if code is not None else -1), (code is None or timed_out.is_set())
-    finally:
-        watchdog.cancel()
-        if child.poll() is None:
-            _kill_process_tree(child.pid)
-            child.kill()
-        child.wait(timeout=5)
+        return subprocess.run(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout_s,
+            check=False,
+        ).returncode
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("Prazo de captura da janela excedido.") from error
 
 
 def capture_evidence(app: Application, phase: str) -> None:
-    """Captura somente a janela sintética, processando WM_PRINT no processo Tk."""
-    global _PREFER_NO_FULL_RENDER
+    """Captura somente a janela sintética já renderizada."""
     directory = os.environ.get("STUDYTIMER_EVIDENCE_DIR")
     if not directory:
         return
@@ -150,13 +114,7 @@ def capture_evidence(app: Application, phase: str) -> None:
     user.GetAncestor.restype = ctypes.c_void_p
     hwnd = int(user.GetAncestor(app.winfo_id(), 2))
     output = Path(directory) / f"{sys.argv[1]}-{app._appearance.value}-{phase}.png"
-    full_render = not _PREFER_NO_FULL_RENDER
-    code, timed_out = _run_capture_subprocess(app, hwnd, output, full_render=full_render)
-    if full_render and (timed_out or code != 0):
-        _PREFER_NO_FULL_RENDER = True
-        code, timed_out = _run_capture_subprocess(app, hwnd, output, full_render=False)
-    if timed_out:
-        raise RuntimeError("Prazo de captura da janela excedido.")
+    code = _run_capture_subprocess(hwnd, output)
     if code != 0:
         raise RuntimeError("Não foi possível capturar a janela de teste.")
 
