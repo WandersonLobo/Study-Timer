@@ -72,8 +72,8 @@ def _prepare_profile(profile: Path, mode: str) -> None:
 
 def _evidence(profile: Path, name: str, hwnd: int, pid: int) -> None:
     destination = Path(os.environ.get("STUDYTIMER_EVIDENCE_DIR", str(profile / "evidence")))
-    # PrintWindow pode aguardar uma janela travada: limitar o capturador por
-    # subprocesso mantém o prazo do teste e libera seus recursos pelo Windows.
+    # Limitar o capturador por subprocesso mantém o prazo do teste e libera
+    # seus recursos pelo Windows se a captura GDI travar.
     process = subprocess.Popen(
         [
             sys.executable,
@@ -92,7 +92,7 @@ def _evidence(profile: Path, name: str, hwnd: int, pid: int) -> None:
     except BaseException as error:
         try:
             # Na venv, python.exe pode ser um redirector com outro processo
-            # filho. Encerrar só o lançador deixaria PrintWindow bloqueado.
+            # filho. Encerrar só o lançador deixaria a captura bloqueada.
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,
@@ -123,7 +123,9 @@ def _close(process: subprocess.Popen[bytes]) -> None:
 
 
 @contextmanager
-def _running(executable: Path, profile: Path, scenario: str) -> Iterator[tuple[Desktop, int]]:
+def _running(
+    executable: Path, profile: Path, scenario: str, *, startup_dialog: str | None = None
+) -> Iterator[tuple[Desktop, int]]:
     environment = os.environ.copy()
     environment["LOCALAPPDATA"] = str(profile)
     log_path = profile / "StudyTimer" / "logs" / "studytimer.log"
@@ -131,7 +133,6 @@ def _running(executable: Path, profile: Path, scenario: str) -> Iterator[tuple[D
     process = subprocess.Popen([str(executable)], env=environment, cwd=profile)
     hwnd = 0
     try:
-        hwnd = find_window(process.pid)
 
         def ready() -> bool:
             if process.poll() is not None:
@@ -143,10 +144,10 @@ def _running(executable: Path, profile: Path, scenario: str) -> Iterator[tuple[D
             return b"APPLICATION_READY" in log
 
         wait_until(ready, timeout=15, message="A interface não confirmou prontidão nesta execução.")
+        hwnd = find_window(process.pid, startup_dialog or "StudyTimer")
         desktop = Desktop(process.pid)
-        # Uma recuperação modal pode estar aberta antes da janela ser achada;
-        # ajustar a geometria não deve roubar o foco do diálogo real.
-        desktop.size(hwnd, focus=False)
+        if startup_dialog is None:
+            desktop.size(hwnd, focus=False)
         yield desktop, hwnd
         _close(process)
     except BaseException as error:
@@ -240,19 +241,26 @@ def _assert_persisted(profile: Path, intervals: int) -> None:
 
 def _history(desktop: Desktop, hwnd: int, profile: Path, scenario: str, mode: str) -> None:
     desktop.click(hwnd, 0.11, 0.29)
-    # O preenchimento fora das letras permite observar qual botão está ativo,
-    # sem OCR, screenshots do desktop ou introspecção de objetos Python.
+    # Várias amostras internas evitam depender de uma borda arredondada ou
+    # da posição de uma letra. Confirma também os períodos não selecionados.
     primary = (22, 119, 255) if mode == "light" else (31, 106, 165)
-    for label, center, probe in (
-        ("day", 0.755, 0.728),
-        ("week", 0.84, 0.812),
-        ("month", 0.922, 0.895),
-    ):
+    buttons = (("day", 0.755), ("week", 0.84), ("month", 0.922))
+    for label, center in buttons:
         desktop.click(hwnd, center, 0.09)
         desktop.click(hwnd, 0.98, 0.98)  # Retira hover do botão observado.
 
-        def selected(x: float = probe) -> bool:
-            return desktop.pixel(hwnd, x, 0.09) == primary
+        def selected(target: str = label) -> bool:
+            colors = {
+                name: {
+                    desktop.pixel(hwnd, x + offset, y)
+                    for offset in (-0.02, 0.0, 0.02)
+                    for y in (0.065, 0.075)
+                }
+                for name, x in buttons
+            }
+            return primary in colors[target] and all(
+                primary not in colors[name] for name, _ in buttons if name != target
+            )
 
         wait_until(
             selected,
@@ -309,12 +317,15 @@ def test_packaged_recovery(packaged_executable: Path, tmp_path: Path, mode: str)
         # A saída normal durante contagem salva a sessão pendente como pausada.
     _wait_status(tmp_path, "paused")
     frozen = _rows(tmp_path, "SELECT started_at,last_seen_at,ended_at FROM study_intervals")
-    with _running(packaged_executable, tmp_path, f"{scenario}-reopen") as (desktop, hwnd):
-        dialog = find_window(desktop.pid, "Sessão recuperada")
+    with _running(
+        packaged_executable, tmp_path, f"{scenario}-reopen", startup_dialog="Sessão recuperada"
+    ) as (desktop, dialog):
         _evidence(tmp_path, f"{scenario}-dialog", dialog, desktop.pid)
         desktop.focus(dialog)
         desktop.key(ESCAPE)  # Cancelar mantém a recuperação pausada.
         wait_until(lambda: dialog not in windows_for_pid(desktop.pid))
+        hwnd = find_window(desktop.pid)
+        desktop.size(hwnd)
         _wait_status(tmp_path, "paused")
         assert (
             _rows(tmp_path, "SELECT started_at,last_seen_at,ended_at FROM study_intervals")
