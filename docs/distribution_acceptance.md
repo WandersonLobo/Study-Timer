@@ -20,7 +20,7 @@ Na raiz do projeto, prepare o registro; substitua os valores pelo candidato e
 pela VM efetivamente escolhidos:
 
 ```powershell
-$candidateArchive = '.\dist\StudyTimer-Windows-v0.1.0.zip'
+$candidateArchive = '.\dist\StudyTimer-Windows-v1.2.0.zip'
 $candidateHash = 'SHA256_DE_64_CARACTERES_OBTIDO_DO_BUILD'
 $acceptanceVmId = 'UUID_DA_VM_DE_TESTE'
 .\packaging\windows_acceptance.ps1 -Mode Plan -VmId $acceptanceVmId `
@@ -97,7 +97,7 @@ executor externo deve constar como pendência no relatório, sem aprovação da 
    confiável. O arquivo `.sha256` que acompanha o ZIP também deve corresponder:
 
    ```powershell
-   $archive = '.\StudyTimer-Windows-v0.1.0.zip'
+   $archive = '.\StudyTimer-Windows-v1.2.0.zip'
    $expected = ((Get-Content -LiteralPath "$archive.sha256").Trim() -split '\s+')[0]
    $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
    if ($actual -ne $expected) { throw 'SHA-256 divergente' }
