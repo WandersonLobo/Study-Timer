@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+python_bin=".venv/Scripts/python.exe"
+if [ ! -f "$python_bin" ]; then
+    echo "Erro no pre-commit: ambiente .venv não encontrado em '$python_bin'." >&2
+    echo "Crie a venv com Python 3.12 x64 e instale requirements-dev.txt." >&2
+    exit 1
+fi
+
+exec "$python_bin" packaging/pre_commit.py

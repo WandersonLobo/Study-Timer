@@ -18,7 +18,7 @@ backups/
 !.env.example
 *.zip
 *.sha256
-
+*plans
 __pycache__/
 *.py[codz]
 *$py.class
@@ -72,6 +72,7 @@ coverage.xml
 *.lcov
 .hypothesis/
 .pytest_cache/
+/reports/
 cover/
 
 # Translations

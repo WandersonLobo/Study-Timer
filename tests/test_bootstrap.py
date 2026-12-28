@@ -12,7 +12,9 @@ from app.database.connection import initialize_database
 from app.database.repository import StudyRepository
 from app.logging_config import configure_logging, prepare_windowed_streams
 from app.models import ClockSnapshot, SessionStatus
+from app.services.preferences_service import PreferencesService
 from app.services.report_service import ReportService
+from app.services.study_type_service import StudyTypeService
 from app.services.timer_service import TimerService
 
 
@@ -61,8 +63,9 @@ def test_console_startup_preserves_existing_streams() -> None:
     assert sys.stdout is stdout and sys.stderr is stderr
 
 
+@pytest.mark.parametrize("with_recovery_point", [False, True])
 def test_application_composition_recovers_before_creating_the_window(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_recovery_point: bool
 ) -> None:
     import main
 
@@ -75,13 +78,23 @@ def test_application_composition_recovers_before_creating_the_window(
         repository.save_checkpoint(session.id, ClockSnapshot(interval.id, 1000, 5, 1005))
     finally:
         database.close()
+    recovery_path = paths.data_dir / "recovery-point.pending"
+    if with_recovery_point:
+        recovery_path.write_text(f"[{interval.id}, 1000, 8, 1008]", encoding="utf-8")
     events: list[str] = []
 
     class StubApplication:
-        def __init__(self, timer: TimerService, reports: ReportService) -> None:
+        def __init__(
+            self,
+            timer: TimerService,
+            reports: ReportService,
+            types: StudyTypeService,
+            preferences: PreferencesService,
+        ) -> None:
             active = timer.get_active_session()
             assert active is not None and active.id == session.id
             assert active.status == SessionStatus.PAUSED
+            assert timer.get_elapsed_seconds() == (8 if with_recovery_point else 5)
             assert not timer.persistence_failed
             events.append("window")
 
@@ -93,3 +106,4 @@ def test_application_composition_recovers_before_creating_the_window(
     monkeypatch.setitem(sys.modules, "app.application", module)
     main.run_application(paths)
     assert events == ["window", "mainloop"]
+    assert not recovery_path.exists()

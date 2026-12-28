@@ -33,9 +33,18 @@ heartbeat e recuperação com transações atômicas. A composição recupera a 
 antes de criar a janela. A interface já executa o ciclo de sessão e salva pausa ao fechar.
 
 Relatórios e Histórico estão implementados. Application agenda ticks e
-heartbeats, apresenta erros e recuperação e atualiza o calendário com o snapshot
-ativo. `recovered` e `idle` são estados visuais, nunca valores persistidos.
+heartbeats, apresenta erros e recuperação e atualiza o período selecionado com o
+snapshot ativo. `recovered` e `idle` são estados visuais, nunca valores persistidos.
 O aceite local usa Tk real; os limites estão registrados em acceptance_report.md.
+
+O bloco 1 do plano de tipos/Histórico/temas implementa somente a base de dados
+e os serviços: esquema v2, migração v1 → v2, catálogo de tipos e preferência de
+aparência. `Session.study_type_id` é opcional, com padrão None. O bloco 2 injeta
+os serviços de tipos/preferências na janela, expõe o catálogo no Cronômetro e
+aplica Claro/Escuro com preferência salva. O bloco 3 implementa o Histórico por
+Dia, Semana e Mês com tipos, gráficos e detalhamento. O bloco 4 acrescenta
+regressões de sequências e energia, matriz Tk Claro/Escuro e validação do
+executável no fluxo de CI, sem alterar os serviços, o esquema ou o ícone.
 
 ## Decisões preservadas da especificação
 
@@ -53,7 +62,8 @@ O aceite local usa Tk real; os limites estão registrados em acceptance_report.m
    `WM_POWERBROADCAST` já está integrado; S3 básico foi confirmado pelo usuário,
    enquanto hibernação e outros cenários físicos ainda exigem aceite.
 9. Relatórios usam fronteiras locais meio abertas e somam segundos antes de
-   truncar minutos. O mês exibido é independente dos cartões do período atual.
+   truncar minutos. No Histórico do bloco 3, métricas, gráfico, ranking e sessões
+   usam o mesmo período e filtro; a antiga independência dos cartões foi substituída.
 10. `ClockSnapshot` identifica o intervalo aberto e substitui seu checkpoint uma
     única vez. Sem snapshot ativo, relatórios usarão `last_seen_at`.
 11. Build Windows onedir definido exclusivamente no `.spec`, executado pelo script.
@@ -93,7 +103,8 @@ de propagar a exceção; o log contém somente motivo e tipo da falha.
    gravam sua parte civil inteira e iniciam o relógio somente após COMMIT com a
    **mesma** âncora. Falhas de escrita não iniciam um novo relógio.
 2. **Implementado:** Application usa `after(250)` para chamar `TimerService.tick()`,
-   que delega ao relógio. Um callback independente de 5 s chama heartbeat.
+   que delega ao relógio. Um callback independente de 5 s envia o último ponto
+   aceito ao worker de recuperação, sem acessar o SQLite.
 3. **Implementado:** a pausa USER valida um último tick antes de congelar. Suspensão,
    falha de escrita e encerramento conservador congelam o último tick confiável
    sem ler a fonte. Se o relógio já detectou anomalia, seu motivo inicial é preservado.
@@ -176,7 +187,12 @@ mas o relógio correspondente está congelado, o heartbeat fecha o intervalo no
 snapshot congelado e grava paused atomicamente. Isso cobre pausas detectadas
 pelo relógio e uma nova tentativa após falha de persistência. Não há retomada automática.
 
-Application agenda ticks de aproximadamente 250 ms e heartbeats de 5 s.
+Application agenda ticks de aproximadamente 250 ms e pontos de recuperação de 5 s.
+Ticks aceitos consultam somente o relógio e atualizam o visor quando o segundo muda.
+O arquivo local é substituído atomicamente por um worker. Na abertura, o repositório
+incorpora o ponto apenas ao intervalo que ainda está aberto e fecha o intervalo na
+mesma transação. Se o arquivo estiver ausente, incompleto ou pertencer a outro
+intervalo, usa o checkpoint do SQLite.
 O heartbeat não substitui ticks ausentes nem impõe sozinho
 uma cadência. `last_seen_at` é um checkpoint de duração da aplicação, distinto
 do checkpoint interno do WAL.
@@ -204,7 +220,9 @@ Ticks posteriores ainda em memória são descartados; o período com o programa
 fechado nunca é acrescentado. Se não houve heartbeat, o intervalo recuperado tem
 zero segundos. Falha na recuperação sofre rollback e impede a abertura da janela;
 o tratamento de inicialização mostra uma mensagem estática sem anunciar sucesso.
-O esquema permanece na versão 1, sem migração ou reconstrução de bancos existentes.
+Na entrega original deste incremento, o esquema permaneceu na versão 1. O bloco 1
+do plano posterior introduz a migração explícita para v2, descrita em Banco e
+evolução, sem reconstruir os registros existentes.
 
 ### Falhas e confirmação de gravação
 
@@ -236,7 +254,9 @@ antes de uma tentativa bem-sucedida, prevalece o último checkpoint em disco.
 
 `TimerView` recebe callbacks da `Application`, sem serviços ou SQL. A janela
 coordena comandos, navegação, diálogos e dois callbacks `after`: tick a cada
-250 ms e heartbeat a cada 5 s. Navegar para Histórico conserva os callbacks.
+250 ms e ponto de recuperação local a cada 5 s. Navegar para Histórico conserva os
+callbacks. O relatório é recarregado em ações de navegação e após gravações
+confirmadas, sem usar o snapshot em andamento.
 Não há threads acessando Tk ou a conexão SQLite.
 
 `TimerService.tick()` valida tempo e persiste uma pausa detectada pelo relógio.
@@ -343,9 +363,15 @@ Sem snapshot, o intervalo aberto usa last_seen_at.
 `get_day_sessions()` agrega todos os intervalos da mesma sessão no dia e ordena
 por duração decrescente, nome e ID. Sessões sem segundos aparecem apenas no dia
 de criação; retomadas de zero segundos não criam duplicatas em outros dias.
-O esquema e user_version permanecem inalterados.
+Os relatórios deste incremento não alteraram o esquema. No bloco 1 posterior,
+suas consultas materializam também o vínculo opcional do tipo, sem modificar os
+cálculos, os resumos diários ou a interface do Histórico.
 
-## Histórico — incremento 7
+## Histórico original — incremento 7
+
+Esta seção registra o contrato da entrega original, substituído na interface
+pelo Histórico do bloco 3 descrito adiante. As consultas antigas do serviço
+continuam disponíveis para consumidores e regressões existentes.
 
 Application mantém mês exibido e dia selecionado independentes da data de
 referência dos cartões. Ao entrar no Histórico e a cada tick visível, consulta
@@ -374,20 +400,220 @@ interrompem a contagem, sem apresentar uma gravação como confirmada.
 
 ## Banco e evolução
 
-O [schema.sql](../app/database/schema.sql) foi reconstruído das seções 11–12 do
-PDF; o anexo SQL original não foi disponibilizado. `user_version=1` identifica
-este esquema inicial, não a versão editorial 1.1 do documento. Bancos de versões
-desconhecidas são rejeitados; migrações futuras precisam ser explícitas.
+O esquema inicial v1 foi reconstruído das seções 11–12 do PDF; o anexo SQL
+original não foi disponibilizado. `user_version` é a versão do banco, independente
+da versão editorial 1.1. O [schema.sql](../app/database/schema.sql) cria diretamente
+v2; [schema_version.py](../app/database/schema_version.py) centraliza a versão
+atual e as origens suportadas. Versões desconhecidas são rejeitadas, sem serem
+tratadas como corrupção ou rebaixadas automaticamente.
 
-A revisão de [segurança](security.md) adicionou lock de instância por perfil,
-verificação de integridade antes de alterações e backup pela API SQLite ao abrir
-um banco existente. Backups são validados e têm retenção de cinco cópias. O banco
-original não é reparado automaticamente em caso de corrupção.
+A abertura valida integridade e versão antes de modificar um banco existente.
+Para v1, cria backup pela API SQLite em `backups/before-migration/`, validado
+como v1, e executa [migrations.py](../app/database/migrations.py) em
+`BEGIN IMMEDIATE`. A migração acrescenta tabelas, FK e índice, valida invariantes
+e confirma `user_version=2` na mesma transação. Uma falha reverte o DDL e os dados.
+Não se usa `executescript()` para contornar essa fronteira transacional.
+Somente depois da migração o bootstrap recupera a sessão pendente e abre a UI.
+
+Preservam-se ids, nomes, timestamps, estados, checkpoints, intervalos, índices e
+trigger. Registros antigos recebem `study_type_id=NULL`, sem inferir assuntos
+pelos nomes. Instalação nova e migração produzem o mesmo esquema lógico.
+
+Backups automáticos, before-migration e before-restore têm retenções independentes
+de cinco cópias. A restauração de backup v1 prepara uma cópia pela API SQLite,
+migra essa cópia e valida v2 antes de alterar o destino. A origem não é migrada.
+Sob o lock exclusivo, o destino válido é preservado antes da restauração pela
+API SQLite. Destino corrompido continua sendo recusado, sem reparo automático.
+Se o backup selecionado estiver na própria pasta before-restore, a rotação
+reserva um lugar para ele entre as cinco cópias; não apaga a origem escolhida.
+
+Depois do COMMIT, voltar ao executável antigo não reverte v2: ele exige v1 e
+recusa a abertura. Não existe downgrade automático; uma reversão requer operação
+explícita com aplicativo fechado e backup compatível, protegendo os dados atuais.
+
+## Tipos de estudo e preferência — bloco 1
+
+`study_types` guarda id, nome, chave de unicidade, chave de cor e arquivamento.
+`StudyType` é imutável e não expõe `name_key`, detalhe de persistência. O serviço
+normaliza nomes com NFKC, remove controles, compacta espaços e deriva a chave
+com `casefold()`. Nomes têm de 1 a 60 caracteres; Sem tipo é reservado. Acentos
+são significativos. A unicidade também abrange arquivados.
+
+`StudyColor` enumera blue, teal, orange, purple, rose, cyan, amber e slate.
+A escolha das cores concretas em Claro/Escuro pertence a `app/ui/theme.py`. Não há
+importação de CustomTkinter nos modelos ou serviços. Exemplos dos mockups não
+são cadastros pré-inseridos no banco.
+
+`StudyTypeService` oferece listagem, criação, edição de nome/cor, arquivamento
+e reativação. Não há exclusão física. Renomear ou recolorir preserva id e duração;
+arquivar não remove vínculos históricos. Arquivar o tipo da sessão pendente é
+rejeitado. Escritas passam por `StudyRepository`, com SQL parametrizado,
+validação e retorno somente após COMMIT.
+
+`TimerService.start_session(name, study_type_id=None)` mantém a chamada anterior
+compatível. O repositório verifica existência e atividade do tipo dentro da mesma
+transação de criação da sessão/intervalo. Uma falha não inicia o relógio. Pausa,
+retomada, finalização, checkpoint e recuperação conservam o vínculo. `Session`
+materializa esse id também nas consultas de relatórios, sem mudar seus totais.
+
+`app_preferences` tem uma única linha, com id fixo e `appearance_mode` restrito
+a light/dark; o padrão persistido é dark. `AppearanceMode` e `PreferencesService`
+expõem essa preferência sem aplicar aparência ou acessar widgets. A conexão
+permanece encapsulada no repositório. O bloco 2 liga esse serviço ao seletor e
+aplica a aparência antes da construção dos widgets.
+
+## Cronômetro, tipos e temas — bloco 2
+
+`main.run_application()` compõe `StudyTypeService` e `PreferencesService` usando
+o repositório compartilhado. `Application` recebe os quatro serviços; carrega a
+preferência e chama `theme.apply_appearance()` antes de criar a raiz CTk. O
+singleton do banco mantém o padrão Escuro. Não há detecção automática do tema
+do Windows: a escolha explícita Claro/Escuro é persistida pelo serviço.
+
+`TimerView` mantém um mapa de nomes para ids do catálogo, com Sem tipo associado
+a None. A seleção persistida é sempre por id. Tipos arquivados saem das novas
+seleções, mas podem ser apresentados se já vinculados à sessão recuperada.
+Tipo, descrição e acesso ao cadastro ficam bloqueados em running, paused e
+recovered. Finalização confirmada limpa a descrição; falhas preservam os campos.
+Não se persiste a última seleção: uma abertura sem pendência começa em Sem tipo.
+
+`StudyTypeDialog` é um CTkToplevel transitório, com grab e foco inicial, lista
+rolável de ativos/arquivados e campos de nome/cor. Salvar/arquivar/reativar chamam
+serviços; só o retorno confirmado atualiza o catálogo e a seleção. Cancelar não
+grava. Erros de validação ficam no formulário e erros de gravação não anunciam
+sucesso. Falha ao atualizar a UI depois de um COMMIT informa que o tipo foi
+salvo e fecha o diálogo, permitindo recarregar sem criar um registro duplicado.
+Fechamento libera o grab e cancela a ativação agendada, inclusive ao fechar a janela.
+
+Trocar a aparência atualiza pares de cor nos widgets existentes; não reconstrói
+janela, serviços ou cadeias de after. Preserva sessão, foco, campos e rolagem.
+Falha isolada ao gravar a preferência conserva o tema anterior e não altera
+`TimerService.persistence_failed` ou o estado de falha do cronômetro. Erros da
+sessão continuam usando o congelamento conservador e a tentativa segura atuais.
+
+`theme.py` concentra fundo, superfície, texto, links, borda, seleção, erro e cores
+dos tipos. Seus adaptadores de teclado usam o Canvas dos widgets de CustomTkinter
+5.2.2, isolando essa dependência: Tab/foco, Enter/Espaço para botões e setas para
+seletores. Estados desabilitados não iniciam ações. O corpo do Cronômetro é
+rolável e mantém o mínimo 900×600. Nesse incremento, o Histórico conservou
+calendário, paginação e contratos de relatório; o bloco 3 substitui sua composição.
+
+Foram removidas as instruções sobre pausa, fechamento, intensidade e atualização
+ao vivo. Permanecem rótulos dos dados, estados de operação e mensagens reais de
+falha, recuperação e energia. Ícone, esquema v2 e regras temporais não mudaram.
+
+## Histórico por período e tipo — bloco 3
+
+`HistorySelection` é uma dataclass imutável com `period: ReportPeriod`, data de
+referência, `type_filter` e identificador opcional de tipo. O filtro usa os
+valores all, untyped e type, distinguindo Todos de Sem tipo sem sobrecarregar
+None. Em type, o id identifica um cadastro real; nomes e cores não são chaves.
+A seleção é estado visual em memória, não uma nova tabela ou preferência salva.
+
+`ReportService.get_period_dates()` determina o início e término local exclusivo:
+dia até o dia seguinte, segunda-feira até a próxima segunda, primeiro dia do
+mês até o primeiro dia seguinte. `get_period_report(selection, now=None)`
+entrega um `PeriodReport` imutável para toda a tela, com fronteiras UTC, total,
+média e denominador, buckets, ranking e contribuições de sessões. Nenhuma
+consulta grava ticks, checkpoints ou metadados no banco.
+
+Os intervalos e seus tipos são obtidos em lote com LEFT JOIN, incluindo os
+registros sem tipo e os cadastros arquivados. Não há uma consulta por barra ou
+linha. A contribuição é recortada pelas fronteiras do período; pausas não são
+intervalos de estudo. A janela usa o tempo confirmado no banco ao pausar,
+finalizar ou recuperar. Chamadores do serviço que fornecem um snapshot podem
+projetar o tempo do intervalo aberto. Zero segundos só produz detalhe no dia de criação,
+sem acrescentar uma barra ou um tipo com tempo fictício.
+
+`ReportBucket` representa limites UTC e composição por tipo. No Dia, as faixas
+horárias respeitam transições históricas de fuso, inclusive horas repetidas,
+suprimidas e mudanças de meia hora. Os limites UTC são ordenados e o detalhe
+distingue a ocorrência/offset de uma hora repetida. Semana tem sete buckets
+diários; mês tem um por dia civil. Soma de buckets, soma do ranking e total
+coincidem em segundos, independentemente da formatação.
+
+`StudyTypeTotal` transporta id, nome, cor, segundos e participação. O ranking
+ordena por duração decrescente, nome normalizado e id. Sem tipo é uma categoria
+cinza; arquivar não apaga sua contribuição. Percentuais usam os segundos do
+filtro, com arredondamento individual de apresentação, sem alterar durações.
+Nos gráficos com muitos tipos, os cinco principais e Outros podem resumir a
+composição; o ranking continua permitindo selecionar todos os tipos reais.
+Outros é somente visual e não é persistido.
+
+No Dia, a métrica principal é o total. Na Semana/Mês, a média divide o total
+pelo número de dias civis: sete ou todos os dias do mês em períodos completos;
+no período atual, os dias transcorridos até hoje, inclusive. Dias sem estudo
+entram no denominador; dias futuros não. Filtrar um tipo não altera essa regra.
+O denominador faz parte do resultado e pode ser consultado em dica contextual,
+sem instrução permanente. A UI formata os segundos após a soma, com 0min, <1min,
+45min ou 2h 30min; os detalhes conservam HH:MM:SS.
+
+`Application` coordena modo, referência, filtro e contexto de retorno. As setas
+navegam por uma unidade do modo e preservam o filtro; não permitem períodos
+inteiramente futuros. Trocar modo mantém a referência selecionada. Hoje mantém
+o modo, volta ao período atual e limpa o filtro/detalhamento. Clicar numa barra
+semanal/mensal abre o Dia correspondente, conservando o filtro; Voltar à semana
+ou Voltar ao mês restaura o contexto. `DatePicker` oferece seleção compacta da
+data sem criar uma terceira tela principal. Os limites de ano seguem 1 a 9998.
+
+`HistoryView` recebe o resultado pronto. `StudyChart` usa Canvas/Tk para converter
+segundos em coordenadas, desenhar barras empilhadas e tratar seleção por mouse
+ou teclado. Não calcula durações. O eixo se adapta ao maior valor e a composição
+do vazio não inventa uma barra mínima. Cores e foco são resolvidos pelo tema;
+o detalhe identifica os tipos também por nome. Trocar Claro/Escuro redesenha
+os elementos do gráfico sem outra consulta de tempo ou outra janela.
+
+Sessões mostram descrição, tipo, data e somente os segundos do período selecionado.
+A data do resumo é a primeira data local de contribuição da sessão naquele
+período; intervalos da mesma sessão são reunidos sem incluir as pausas.
+A lista mantém lotes de 50 com Mostrar mais. Valores inalterados não recriam
+gráfico/listas; ticks mantêm filtro, foco, rolagem e paginação. Renomeação e cor
+atualizadas aparecem na próxima consulta. Na virada do dia, a referência de um
+período histórico escolhido não salta automaticamente para hoje.
+
+O estado vazio usa Sem estudos neste período. Falhas preservam o último
+resultado legível identificado como não atualizado e mantêm o tratamento
+conservador da sessão. Não se adicionaram loops concorrentes, threads de Tk,
+cache persistente de totais, biblioteca gráfica, esquema ou dependências.
 
 Triggers verificam mudanças de status. A transação do repositório verifica também
 o estado final: running exige um intervalo aberto; paused/finished exigem zero.
 Adicionar comandos de escrita e consultas à classe de repositório conforme cada
 regra for implementada. A conexão não deve escapar para a camada visual.
+
+## Validação e distribuição — bloco 4
+
+A infraestrutura de validação fica fora das camadas de execução. A CI separa
+regras e persistência (`quality`), Tk real em cada aparência (`native`) e pacote
+Windows (`package`). `packaging/build.ps1` continua sendo a única orquestração
+do build onedir de `StudyTimer.spec`; `-DesktopTests` acrescenta os fluxos externos
+de mouse/teclado no executável já gerado, sem criar outra entrada de produção.
+
+`packaging/ci_checks.py` verifica Windows/Python 3.12 x64, Tcl/Tk e, na etapa
+externa, desktop interativo disponível. Depois da execução, valida os relatórios
+JUnit: exige casos, ausência de falhas/skips e a matriz de cenários/temas esperada.
+Uma execução local sem opt-in pode pular testes dependentes do ambiente; esse
+resultado não satisfaz os gates obrigatórios da CI.
+
+As sequências de sessão usam um modelo independente, relógio injetado e SQLite
+temporário real para verificar status, intervalos e conservação dos segundos após
+cada ação. Falhas reais de COMMIT verificam repetição no mesmo corte congelado.
+Regressões de energia combinam tipo, aparência e tela sem suspender o computador.
+O smoke do EXE cobre perfis novos, migração v1 e banco v2 com sessões sintéticas,
+recuperação pausada, preferência e preservação dos registros em outra abertura.
+
+Os fluxos externos endereçam somente janelas do PID do executável de teste;
+não chamam callbacks de `Application` nem substituem serviços do programa.
+Cada processo recebe um `LOCALAPPDATA` temporário. Capturas usam somente sua
+janela e dados sintéticos. A exportação de evidências separa o diretório bruto
+do público, removendo detalhes de erro e publicando apenas os formatos permitidos.
+Esses testes não hibernam o host nem comprovam Windows limpo sem Python.
+
+Resultados e limitações desta execução estão em
+[acceptance_report.md](acceptance_report.md). Executar os jobs remotamente e
+configurá-los como obrigatórios na proteção da branch são etapas externas ao
+código. A instalação limpa, energia física e DPI/hardware continuam exigindo
+aceite independente.
 
 ## Próximas etapas
 
